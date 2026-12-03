@@ -1,0 +1,22 @@
+.account-menu { position: relative; border: 0; padding: 0; margin: 0; }
+.account-menu > summary.icon { list-style: none; cursor: pointer; border: 0; margin: 0; padding: 0; border-radius: 50%; transition: background .25s, box-shadow .25s; }
+.account-menu > summary::-webkit-details-marker { display: none; }
+.account-menu[open] > summary.icon { background: #e8e7df; box-shadow: 0 0 0 5px #e8e7df66; }
+.account-menu .account-menu-panel { position: absolute; right: -12px; top: calc(100% + 20px); width: 340px; padding: 7px; display: block; overflow: hidden; border: 1px solid #fff; border-radius: 24px; background: #fbfaf7; color: #252822; box-shadow: 0 24px 64px #25282226, 0 4px 12px #25282208; transform-origin: top right; animation: account-menu-enter .38s cubic-bezier(.16,1,.3,1) both; }
+.account-menu-cover { min-height: 144px; padding: 22px; border-radius: 18px; display: flex; flex-direction: column; justify-content: space-between; gap: 20px; color: white; background: linear-gradient(90deg,#241b15d9,#241b1530),url('/images/sela-concept.webp') center 54% / cover; }
+.account-menu-cover > span { font-size: 9px; letter-spacing: .16em; font-weight: 600; }
+.account-menu-cover > strong { font-size: 23px; line-height: 1.2; letter-spacing: -.04em; font-weight: 500; }
+.account-menu-content { padding: 22px 17px 14px; }
+.account-menu-content h2 { font-size: 25px; line-height: 1.2; letter-spacing: -.04em; margin: 0 0 9px; font-weight: 500; }
+.account-menu-content p { font-size: 13px; line-height: 1.65; color: #73756b; margin: 0 0 22px; }
+.account-menu .account-menu-panel a { display: flex; align-items: center; justify-content: center; min-height: 48px; margin: 9px 0 0; padding: 12px 18px; border-radius: 30px; font-size: 13px; font-weight: 600; text-decoration: none; transition: background .25s, color .25s, transform .3s cubic-bezier(.16,1,.3,1), box-shadow .3s; }
+.account-menu-panel a.account-menu-primary { color: #fff; background: #272a22; border: 1px solid #272a22; }
+.account-menu-panel a.account-menu-primary:hover { background: #414837; box-shadow: 0 6px 16px #272a2220; transform: translateY(-2px); }
+.account-menu-panel a.account-menu-secondary { color: #272a22; background: transparent; border: 1px solid #d6d8cc; }
+.account-menu-panel a.account-menu-secondary:hover { background: #eceee5; transform: translateY(-2px); }
+.account-menu-panel a:active { transform: scale(.98); }
+.account-menu-panel a:focus-visible, .account-menu summary:focus-visible { outline: 2px solid #b8492a; outline-offset: 4px; }
+.account-menu-footnote { display: block; text-align: center; font-size: 10px; color: #808276; margin-top: 18px; }
+@keyframes account-menu-enter { from { opacity: 0; transform: translateY(-8px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@media(max-width:600px) { .account-menu .account-menu-panel { width: min(330px,calc(100vw - 32px)); right: -100px; max-height: calc(100dvh - 100px); overflow-y: auto; } }
+@media(prefers-reduced-motion:reduce) { .account-menu .account-menu-panel { animation: none; } .account-menu .account-menu-panel a { transition: none; } }

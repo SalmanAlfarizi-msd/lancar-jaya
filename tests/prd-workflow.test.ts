@@ -1,0 +1,78 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createDatabase } from "../apps/api/db";
+import { Service } from "../apps/api/service";
+import { emptySpecification } from "../packages/domain/job-order";
+
+const terms = { included: "Bahan dan pengerjaan", excluded: "Pengiriman", estimatedTime: "14 hari setelah konfirmasi", timeBasis: "Contoh kapasitas untuk tes, bukan aturan usaha" };
+test("PRD workflow: unknown dimensions, clarification, refusal, immutable agreements and safe amendments", async () => {
+  const db = await createDatabase();
+  const s = new Service(db);
+  const customer = { owner: "workflow-customer", role: "guest" };
+  const admin = { owner: "workflow-admin", role: "admin" };
+  const other = { owner: "workflow-other", role: "guest" };
+  const call = (path: string, body: any = {}, who = customer, method = "POST") => s.handle(method, path, body, new URLSearchParams(), who);
+  try {
+    const specification = { ...emptySpecification, widthCm: null, heightCm: null, depthCm: null, material: "" };
+    let o = await call("custom-orders", { customer: "Uji alur PRD", specification });
+    const route = `custom-orders/${o.id}`;
+    const action = async (name: string, body: any, who = customer) => {
+      o = await call(`${who === admin ? "admin/" : ""}${route}/${name}`, { version: o.version, ...body }, who);
+      return o;
+    };
+    assert.equal(o.revisions[0].specification.widthCm, null);
+    await assert.rejects(call("custom-orders", { customer: "Tidak valid", specification: { ...specification, widthCm: -1 } }));
+    await assert.rejects(action("offer", { amount: 1000000, publicNote: "Penawaran", terms }, admin), /pemeriksaan/);
+    await action("start-review", {}, admin);
+    await assert.rejects(call(`admin/${route}/clarify`, { version: o.version, question: "Ukuran ruang?" }, customer), /pengelola/);
+    await action("clarify", { question: "Berapa lebar ruang tersedia?" }, admin);
+    const questionVersion = o.version;
+    await assert.rejects(call(`${route}/answer`, { version: o.version, answer: "Lebar 180 cm" }, other), /tidak ditemukan/);
+    await action("answer", { answer: "Lebar ruang tersedia 180 cm" });
+    await assert.rejects(call(`${route}/answer`, { version: questionVersion, answer: "Jawaban lama" }), /berubah/);
+    assert.equal(o.revisions[0].clarification[0].answer, "Lebar ruang tersedia 180 cm");
+    await assert.rejects(action("offer", { amount: 1000000, publicNote: "Belum lengkap" }, admin));
+    await action("offer", { amount: 1000000, publicNote: "Harga berdasarkan pemeriksaan", terms }, admin);
+    const initialOffer = structuredClone(o.revisions[0].offer);
+    await assert.rejects(action("offer", { amount: 2000000, publicNote: "Timpa penawaran", terms }, admin), /pemeriksaan/);
+    await action("decline", { reason: "Saya ingin bahan lain" });
+    assert.equal(o.status, "declined");
+    await assert.rejects(action("approve", {}), /aktif/);
+    await action("revise", { specification: { ...specification, widthCm: 180 }, reason: "Sesuaikan bahan dan ukuran" });
+    assert.equal(o.revisions[0].decision.status, "declined");
+    await action("start-review", {}, admin);
+    await action("offer", { amount: 1100000, publicNote: "Revisi diperiksa", terms }, admin);
+    await action("approve", {});
+    const agreement = structuredClone(o.revisions[1]);
+    // Existing production and billing must not reset when a change is proposed.
+    await s.put("fulfillment", { stage: "producing", billing: { base: 1100000, total: 1100000 }, payments: [], history: [{ action: "progress", note: "Catatan lama" }] }, undefined, `customOrder:${o.id}`);
+    await action("revise", { specification: { ...specification, widthCm: 190 }, reason: "Usulan perubahan setelah sepakat" });
+    assert.equal(o.acceptedRevision, 2);
+    const fulfillment = await call(`commerce/orders/customOrder/${o.id}`, {}, customer, "GET");
+    assert.equal(fulfillment.eligible, true);
+    assert.equal(fulfillment.base, 1100000);
+    assert.equal(fulfillment.stage, "producing");
+    await action("start-review", {}, admin);
+    await action("offer", { amount: 1200000, publicNote: "Penawaran perubahan", terms }, admin);
+    await assert.rejects(action("approve", {}), /penyesuaian pembayaran/);
+    await action("decline", { reason: "Harga perubahan belum disepakati" });
+    await action("revise", { specification: { ...specification, color: "Natural" }, reason: "Perubahan tanpa selisih harga" });
+    await action("start-review", {}, admin);
+    await action("offer", { amount: 1100000, publicNote: "Harga tetap sesuai kesepakatan", terms }, admin);
+    await action("approve", {});
+    assert.equal(o.acceptedRevision, 4);
+    assert.equal((await call(`commerce/orders/customOrder/${o.id}`, {}, customer, "GET")).stage, "producing");
+    assert.deepEqual(o.revisions[1].decision, agreement.decision);
+    assert.equal(o.revisions[0].offer.id, initialOffer.id);
+    await action("revise", { specification, reason: "Perubahan yang tidak layak" });
+    await action("start-review", {}, admin);
+    await action("reject", { reason: "Referensi belum dapat dikerjakan" }, admin);
+    const final = await call(route, {}, customer, "GET");
+    assert.equal(final.status, "rejected");
+    assert.equal(final.acceptedRevision, 4);
+    assert.ok(!JSON.stringify(final).includes("issuedBy"));
+    assert.ok(final.history.some((h: any) => h.action === "clarify" && h.note));
+    assert.ok(final.history.some((h: any) => h.action === "reject" && h.note));
+    await assert.rejects(call(`admin/${route}/reject/extra`, { version: final.version, reason: "Tidak valid" }, admin), /tidak tersedia/);
+  } finally { await db.close(); }
+});

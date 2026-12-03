@@ -1,0 +1,56 @@
+import { test, expect } from "@playwright/test";
+import { existsSync } from "node:fs";
+if (existsSync(".env")) process.loadEnvFile(".env");
+
+test("PRD: customer and manager clarify, offer manually, approve and propose a change", async ({ page, browser }) => {
+  const name = `Uji PRD ${Date.now()}`;
+  const managerContext = await browser.newContext();
+  const manager = await managerContext.newPage();
+  try {
+    await page.goto("/custom-order");
+    await page.getByLabel("Nama pelanggan / nama contoh").fill(name);
+    await expect(page.getByLabel("Lebar (cm)", { exact: true })).toHaveValue("");
+    await page.getByRole("button", { name: "Kirim permintaan lemari" }).click();
+    await page.getByRole("link", { name: "Lihat permintaan" }).click();
+    const customerOrder = page.locator("article.custom-order").filter({ hasText: name });
+    await expect(customerOrder).toContainText("Belum diketahui");
+    await manager.goto("/admin/custom-orders");
+    await manager.getByLabel("Kunci staf").fill(process.env.ADMIN_KEY!);
+    await manager.getByRole("button", { name: "Masuk pengelola" }).click();
+    const managerOrder = manager.locator("article.custom-order").filter({ hasText: name });
+    await managerOrder.getByRole("button", { name: "Mulai pemeriksaan" }).click();
+    await managerOrder.getByText("Klarifikasi atau tolak permintaan", { exact: true }).click();
+    await managerOrder.getByLabel("Pertanyaan atau alasan penolakan").fill("Berapa ukuran ruang yang tersedia?");
+    await managerOrder.getByRole("button", { name: "Minta klarifikasi" }).click();
+    await expect(managerOrder).toContainText("Perlu klarifikasi");
+    await page.getByRole("button", { name: "Perbarui daftar" }).click();
+    await customerOrder.getByText("Jawab klarifikasi", { exact: true }).click();
+    await customerOrder.getByLabel("Jawaban Anda").fill("Lebar tersedia 180 cm; ukuran final perlu dikonfirmasi.");
+    await customerOrder.getByRole("button", { name: "Kirim jawaban" }).click();
+    await expect(customerOrder).toContainText("Sedang disusun pengelola");
+    await manager.getByRole("button", { name: "Perbarui daftar" }).click();
+    await managerOrder.getByText("Susun penawaran manual", { exact: true }).click();
+    const form = managerOrder.locator("form").filter({ has: manager.getByLabel("Total penawaran (IDR)") });
+    await form.getByLabel("Total penawaran (IDR)").fill("1500000");
+    await form.getByLabel("Catatan penawaran", { exact: true }).fill("Penawaran sintetis untuk pengujian alur.");
+    await form.getByLabel("Yang termasuk dalam harga", { exact: true }).fill("Bahan dan pengerjaan sesuai pembahasan");
+    await form.getByLabel("Yang tidak termasuk dalam harga", { exact: true }).fill("Pengiriman dan pemasangan");
+    await form.getByLabel("Perkiraan waktu pengerjaan", { exact: true }).fill("Dua minggu setelah konfirmasi ukuran");
+    await form.getByLabel("Dasar perkiraan waktu", { exact: true }).fill("Asumsi pengujian, bukan janji usaha");
+    await form.getByRole("button", { name: "Kirim penawaran manual" }).click();
+    await expect(managerOrder).toContainText("Penawaran tersedia");
+    await page.getByRole("button", { name: "Perbarui daftar" }).click();
+    await expect(customerOrder.locator(".custom-offer")).toContainText("Dua minggu setelah konfirmasi ukuran");
+    await customerOrder.getByRole("button", { name: "Setujui penawaran versi 1" }).click();
+    await expect(customerOrder).toContainText("Disetujui pelanggan");
+    await customerOrder.getByText("Ajukan perubahan spesifikasi", { exact: true }).click();
+    await customerOrder.getByLabel("Lebar (cm)", { exact: true }).fill("190");
+    await customerOrder.getByLabel("Alasan perubahan").fill("Ukuran baru setelah pengecekan ruang");
+    await customerOrder.getByRole("button", { name: "Kirim revisi" }).click();
+    await expect(customerOrder).toContainText("KESEPAKATAN BERLAKU · VERSI 1");
+    await expect(customerOrder.getByRole("button", { name: /Setujui penawaran/ })).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await customerOrder.screenshot({ path: "docs/evidence/prd-amendment-mobile.png" });
+  } finally { await managerContext.close(); }
+});
